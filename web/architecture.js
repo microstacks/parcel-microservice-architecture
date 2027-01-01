@@ -3,7 +3,7 @@ async function mountArchitecture(id) {
   const active = () => epoch === id && root.isConnected;
   root.innerHTML = `<div class="card map-card">
     <div class="map-tools">
-      <div class="map-tabs"><button aria-pressed="true">Architecture</button><button aria-pressed="false">Observability</button><button aria-pressed="false">Data stores</button></div>
+      <div class="map-tabs"><button aria-pressed="true">All services</button><button aria-pressed="false">Observability</button><button aria-pressed="false">Data stores</button></div>
       <select id="trace-choice" aria-label="Filter by recent trace"><option>Loading traces…</option></select>
       <div class="zoom"><button aria-label="Zoom out">−</button><button>Fit</button><button aria-label="Zoom in">+</button></div>
     </div>
@@ -58,15 +58,13 @@ async function mountArchitecture(id) {
     timer;
   const tabs = [...root.querySelectorAll(".map-tabs button")];
   const zoom = [...root.querySelectorAll(".zoom button")];
-  function nodeLayer(node) {
-    const y = node.getBBox().y;
-    return y >= 1740 ? 2 : y >= 1210 ? 1 : 0;
-  }
+  const groups = [
+    null,
+    new Set(["traces", "logs", "index"]),
+    new Set(["database", "cache"]),
+  ];
   function resize() {
-    svg.setAttribute(
-      "viewBox",
-      ["0 110 1600 1100", "0 1210 1600 510", "0 1720 1600 440"][layer],
-    );
+    svg.setAttribute("viewBox", "0 98 2000 1360");
     svg.style.width = scale * 100 + "%";
     svg.style.minWidth = scale * 780 + "px";
     zoom[0].disabled = scale <= Math.min(0.5, canvas.clientWidth / 780);
@@ -91,8 +89,7 @@ async function mountArchitecture(id) {
   function switchLayer(n) {
     layer = n;
     tabs.forEach((b, i) => b.setAttribute("aria-pressed", String(i === n)));
-    for (const node of nodes)
-      node.setAttribute("tabindex", nodeLayer(node) === n ? "0" : "-1");
+    for (const node of nodes) node.setAttribute("tabindex", "0");
     canvas.scrollTo(0, 0);
     resize();
   }
@@ -100,6 +97,7 @@ async function mountArchitecture(id) {
     (b, i) =>
       (b.onclick = () => {
         selected = "";
+        choice.value = "";
         switchLayer(i);
         paint();
       }),
@@ -107,23 +105,24 @@ async function mountArchitecture(id) {
   function select(name) {
     selected = selected === name ? "" : name;
     choice.value = "";
-    if (selected) {
-      const visible = nodes.find(
-        (n) => n.dataset.node === name && n.tabIndex === 0,
-      );
-      if (!visible)
-        switchLayer(nodeLayer(nodes.find((n) => n.dataset.node === name)));
-    }
     paint();
     const target = nodes.find(
       (n) => n.dataset.node === selected && n.tabIndex === 0,
     );
-    if (target)
+    if (target) {
       canvas.scrollLeft +=
         target.getBoundingClientRect().left -
         canvas.getBoundingClientRect().left +
         target.getBoundingClientRect().width / 2 -
         canvas.clientWidth / 2;
+      if (canvas.scrollHeight > canvas.clientHeight) {
+        canvas.scrollTop +=
+          target.getBoundingClientRect().top -
+          canvas.getBoundingClientRect().top +
+          target.getBoundingClientRect().height / 2 -
+          canvas.clientHeight / 2;
+      }
+    }
   }
   for (const node of nodes) {
     const name = node.dataset.node;
@@ -163,13 +162,18 @@ async function mountArchitecture(id) {
       if (b === selected) incoming.push(a);
       const relevant = selected
         ? a === selected || b === selected
-        : !trace || seen.has(key);
+        : trace
+          ? seen.has(key)
+          : !layer || groups[layer].has(e.dataset.kind);
       if (relevant) {
         related.add(a);
         related.add(b);
       }
       e.classList.toggle("faded", !relevant);
-      e.classList.toggle("highlight", relevant && !!(trace || selected));
+      e.classList.toggle(
+        "highlight",
+        relevant && !!(trace || selected || layer),
+      );
       const moving =
         relevant &&
         seen.has(key) &&
@@ -278,7 +282,7 @@ async function mountArchitecture(id) {
     stores.querySelectorAll("button").forEach(
       (b) =>
         (b.onclick = () => {
-          switchLayer(2);
+          switchLayer(0);
           select(b.dataset.store);
         }),
     );

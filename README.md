@@ -21,7 +21,7 @@ Select **New order**, choose a customer, product and quantity, and place the ord
 
 ## Databases and cache
 
-The Services page has a **Data stores** tab. Select a database or Redis to see its clients. The gateway runs a PostgreSQL query, MongoDB ping and Redis ping. Redis displays server-wide key counts, hits and misses since startup, including other Redis operations. Trace filtering shows observed database and cache calls alongside service calls.
+The **Data stores** filter on the Services page highlights all 15 database and cache connections. Select a database or Redis to see its clients. The gateway runs a PostgreSQL query, MongoDB ping and Redis ping. Redis displays server-wide key counts, hits and misses since startup, including other Redis operations. Trace filtering shows observed database and cache calls alongside service calls.
 
 | Service | Source of truth | Redis read TTL |
 | --- | --- | --- |
@@ -63,7 +63,7 @@ Consul uses one ephemeral development agent with no ACLs or TLS. Keep the manage
 
 ## Interactive service map
 
-Open [Services](http://localhost:8080/#Services). Select a node to highlight incoming and outgoing connections. Use the trace selector to isolate one request, or switch to Observability for the tracing and logging paths. The map uses the same SVG as the documentation. Its `data-node` and `data-edge` attributes identify the services and directed connections.
+Open [Services](http://localhost:8080/#Services). The single diagram shows the browser, all 19 running Compose services and 63 directed connections. Select a node to highlight incoming and outgoing connections. Use the trace selector to isolate one request, or select **Observability** to highlight tracing and logging paths on the same canvas. The map uses the same SVG as the documentation. Generate it with `python3 tools/architecture.py` and verify it with `python3 tests/test_architecture.py`. Its `data-node` and `data-edge` attributes identify the services and directed connections.
 
 The browser polls `/api/health` and `/api/topology` every ten seconds while the page is open. Backend timings include Consul discovery. The web and gateway indicators reflect successful API access, and the browser indicator uses its network status. RabbitMQ and Logstash probes check TCP listeners only. The other infrastructure probes use HTTP. Unknown indicates missing check data.
 
