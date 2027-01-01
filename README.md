@@ -180,3 +180,7 @@ Orders persist pending work before reserving stock and recording payment. A back
 Designed for local evaluation with one replica per service. Historical sales and initial stock are seeded separately. Only new orders generate payment, notification and shipping records. Recommendations rank available products by units sold. Payments always simulate success, shipping generates local tracking IDs and notifications stay in-app.
 
 This console has no sign-in or authorization. Keep it on loopback. Production use would require access control, managed secrets, TLS, provider integrations, failure compensation for declined payments, database migrations, backups and monitoring. The diagram's CMS and AMP delivery are outside this example.
+
+## License
+
+[MIT License](LICENSE)
