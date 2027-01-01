@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Parcel — Commerce console</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <aside>
+      <div class="brand">
+        <svg width="34" height="36" viewBox="0 0 34 36">
+          <path fill="#6554ec" d="M17 0 33 9 17 18 1 9Z" />
+          <path fill="#877aff" d="M1 12 15.5 20 15.5 36 1 28Z" />
+          <path fill="#4434c6" d="M33 12 18.5 20 18.5 36 33 28Z" /></svg
+        >Parcel
+      </div>
+      <nav></nav>
+      <div class="profile">
+        <b>AM</b>
+        <div>Alex Morgan<small>Store admin</small></div>
+      </div>
+    </aside>
+    <main>
+      <header>
+        <button id="menu" aria-label="Toggle menu">☰</button
+        ><span>Workspace　 /　 <strong id="page"></strong></span>
+        <div class="spacer"></div>
+        <button id="health"></button
+        ><button id="bell" aria-label="Notifications"></button>
+      </header>
+      <section id="content" aria-live="polite">Connecting to services…</section>
+    </main>
+    <dialog></dialog>
+    <script src="app.js"></script>
+  </body>
+</html>
