@@ -495,3 +495,170 @@ dialog .primary {
   color: #bd3240;
   background: #ffedef;
 }
+
+/* Service architecture */
+.map-tools,
+.map-info,
+.map-tabs,
+.zoom,
+#monitor-links {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.map-tools,
+.map-info {
+  padding: 14px 20px;
+  flex-wrap: wrap;
+}
+.map-tools {
+  border-bottom: 1px solid var(--line);
+}
+.map-tabs,
+.zoom {
+  gap: 2px;
+  background: var(--bg);
+  border-radius: 9px;
+  padding: 3px;
+}
+.map-tools button {
+  border: 0;
+  background: transparent;
+  min-height: 32px;
+  padding: 6px 10px;
+  color: var(--soft);
+}
+.map-tools button[aria-pressed="true"],
+.map-tools button:hover {
+  background: white;
+  color: var(--accent);
+  box-shadow: 0 1px 4px #1723501c;
+}
+.map-tools select {
+  margin-left: auto;
+  font-size: 13px;
+  max-width: min(100%, 280px);
+}
+.map-info,
+.map-foot {
+  font-size: 12px;
+  color: var(--soft);
+  background: #fafbfe;
+}
+.map-info {
+  gap: 18px;
+  padding-block: 10px;
+}
+#health-count {
+  font-weight: 600;
+  color: var(--ink);
+}
+#updated {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+.map-foot {
+  padding: 12px 20px;
+}
+.map-table-title {
+  margin: 26px 0 14px;
+}
+#canvas {
+  overflow: auto;
+  max-height: 78vh;
+  overscroll-behavior-x: contain;
+}
+#canvas svg {
+  display: block;
+  height: auto;
+}
+#canvas [data-node] {
+  cursor: pointer;
+}
+#canvas [data-node]:is(:hover, :focus-visible, [aria-pressed="true"]) > rect {
+  stroke: var(--accent);
+  stroke-width: 5;
+}
+#canvas [data-node]:hover {
+  opacity: 1;
+}
+#canvas .signal {
+  stroke: white;
+  stroke-width: 3;
+}
+#canvas .faded {
+  opacity: 0.19;
+}
+#canvas .highlight {
+  stroke-width: 5;
+}
+#inspector {
+  padding: 14px 20px;
+  font-size: 13px;
+  color: var(--soft);
+  background: #f5f4ff;
+}
+#inspector .dismiss {
+  float: right;
+  min-height: 26px;
+  font-size: 20px;
+  padding: 0 8px;
+}
+#inspector .dep {
+  display: inline-flex;
+  font-size: 12px;
+  color: #5142bd;
+  padding: 3px 8px;
+  min-height: 25px;
+  margin: 4px 0 0 6px;
+}
+#monitor-links a {
+  text-decoration: none;
+}
+#monitor-links a:hover {
+  text-decoration: underline;
+}
+@media (max-width: 750px) {
+  .map-tools,
+  .map-info {
+    padding: 10px;
+    gap: 8px;
+  }
+  .map-tools select {
+    margin: 0;
+    order: 3;
+    width: 100%;
+    max-width: none;
+  }
+  .map-tools button {
+    font-size: 12px;
+    padding: 4px 6px;
+  }
+  .map-info #updated {
+    margin-left: 0;
+  }
+}
+
+.map-foot .key {
+  display: inline-flex;
+  align-items: center;
+  margin-right: 14px;
+  gap: 5px;
+}
+.map-foot .key:before {
+  content: "";
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #94a3b8;
+}
+.map-foot .up:before {
+  background: #07966b;
+}
+.map-foot .down-map:before {
+  background: #e04456;
+}
+#canvas animateMotion,
+#canvas circle {
+  pointer-events: none;
+}

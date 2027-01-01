@@ -78,7 +78,7 @@ def install(app):
 
     @app.before_request
     def begin():
-        if request.path.startswith("/health"):
+        if request.path.startswith("/health") or request.path in ("/api/health", "/api/topology"):
             return
         route = request.url_rule.rule if request.url_rule else "unmatched"
         carrier = {key.lower(): value for key, value in request.headers.items()}

@@ -53,3 +53,22 @@ assert any(e.get("order_id") == oid for e in logs)
 view = requests.get("http://kibana:5601/api/data_views/data_view/parcel-logs", timeout=15)
 assert view.json()["data_view"]["title"] == "parcel-logs-*", view.text
 print("PASS: Logstash to Elasticsearch, matching span IDs and Kibana data view")
+
+snapshot = requests.get(api+"topology", timeout=10).json()
+checks = {c["service"]: c["ok"] for c in snapshot["checks"]}
+assert all(checks[name] for name in ("consul", "rabbitmq", "jaeger", "logstash",
+                                     "elasticsearch", "kibana")), checks
+checkout = next(t for t in snapshot["traces"] if t["id"] == tid)
+assert set(checkout["edges"]) == {
+    "gateway orders", "orders inventory", "orders payments", "orders customers",
+    "orders catalog", "orders rabbitmq", "rabbitmq notifications", "rabbitmq shipping",
+}
+import xml.etree.ElementTree as ET
+diagram = requests.get("http://web/architecture.svg", timeout=5)
+diagram.raise_for_status()
+svg = ET.fromstring(diagram.content)
+edges = {e.get("data-edge") for e in svg.iter() if "data-edge" in e.attrib}
+nodes = {e.get("data-node") for e in svg.iter() if "data-node" in e.attrib}
+assert set(checkout["edges"]) <= edges
+assert all(set(edge.split()) <= nodes for edge in edges)
+print("PASS: infrastructure probes and checkout dependencies match the service map")

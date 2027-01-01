@@ -1,3 +1,4 @@
+import topology
 import os
 from contextvars import copy_context
 from concurrent.futures import ThreadPoolExecutor
@@ -45,3 +46,5 @@ def create():
 @app.post("/api/orders/<int:oid>/advance")
 def advance(oid):
     return call("orders", f"/{oid}/advance", {})
+
+app.add_url_rule("/api/topology", view_func=topology.snapshot)

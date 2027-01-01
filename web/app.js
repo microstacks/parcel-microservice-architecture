@@ -75,8 +75,12 @@ async function api(path, body) {
   const result = await response.json();
   if (!response.ok) throw Error(result.error || "Request failed");
   if (path === "health") {
-    jaeger = "http://localhost:" + Number(response.headers.get("X-Jaeger-Port") || 16686);
-    kibana = "http://localhost:" + Number(response.headers.get("X-Kibana-Port") || 5601);
+    jaeger =
+      "http://localhost:" +
+      Number(response.headers.get("X-Jaeger-Port") || 16686);
+    kibana =
+      "http://localhost:" +
+      Number(response.headers.get("X-Kibana-Port") || 5601);
   }
   const tid = response.headers.get("X-Trace-ID");
   if (path === "orders" && body && /^[a-f0-9]{32}$/.test(tid))
@@ -91,6 +95,14 @@ async function load() {
     .querySelectorAll("nav button")
     .forEach((b) => b.classList.toggle("active", b.textContent === page));
   query = "";
+  if (page === "Services") {
+    jaeger ||= "http://localhost:16686";
+    kibana ||= "http://localhost:5601";
+    data.health = [];
+    render();
+    await mountArchitecture(id);
+    return;
+  }
   try {
     const services = await api("health");
     if (epoch !== id) return;
@@ -98,20 +110,17 @@ async function load() {
     const ok = services.every((s) => s.ok);
     $("#health").innerHTML =
       `<i style="color:${ok ? colors[2] : colors[3]}"></i>${ok ? "All APIs online" : "Service disruption"}`;
-    const names =
-      page === "Services"
-        ? []
-        : [
-            "orders",
-            "customers",
-            "catalog",
-            "inventory",
-            ...({
-              Inventory: ["recommendations"],
-              Payments: ["payments"],
-              Notifications: ["notifications"],
-            }[page] || []),
-          ];
+    const names = [
+      "orders",
+      "customers",
+      "catalog",
+      "inventory",
+      ...({
+        Inventory: ["recommendations"],
+        Payments: ["payments"],
+        Notifications: ["notifications"],
+      }[page] || []),
+    ];
     const values = await Promise.all(names.map((name) => api(name)));
     if (epoch !== id) return;
     names.forEach((k, i) => (data[k] = values[i]));
@@ -341,19 +350,22 @@ function render() {
     ? `<button class="primary" onclick="create()">${icon("plus")}New order</button>`
     : '<button onclick="load()">Refresh</button>';
   if (page === "Services")
-    tools = external(jaeger, "Jaeger traces") + external(kibana + "/app/discover", "Kibana logs") + tools;
+    tools =
+      '<span id="monitor-links"></span><button id="refresh-map">Refresh</button>';
   const subtitle = {
     Overview: "Monitor sales, orders and fulfillment across your store.",
     Payments: "Simulated transactions for orders placed in this workspace.",
     Notifications: "Payment confirmations from the order queue.",
-    Services: "The gateway checks backend instances discovered through Consul.",
+    Services:
+      "Select a service to explore its dependencies and recent traffic.",
     Inventory: "Stock levels and top sellers by units sold.",
   };
   content.innerHTML =
     `<div class="heading"><div><h1>${page}</h1><p>${subtitle[page] || ""}</p></div><div class="actions">${tools}</div></div>` +
     (page === "Overview"
       ? overview()
-      : `<div class="card results">${renderList()}</div>`);
+      : (page === "Services" ? '<div id="architecture"></div>' : "") +
+        `<div class="card results">${renderList()}</div>`);
 }
 function openModal(title, body) {
   modal.innerHTML = `<div class="row"><h2>${title}</h2><button class="link" aria-label="Close" onclick="modal.close()">${icon("close")}</button></div>${body}<div class="error" role="alert"></div>`;
@@ -415,8 +427,17 @@ async function detail(id) {
   const tid = checkoutTraces.get(id);
   if (tid) {
     const trace = external(jaeger + "/trace/" + tid, "View trace");
-    const logs = external(kibana + "/app/discover#/?_a=(index:parcel-logs,query:(language:kuery,query:'trace.id%20%3A%20%22" + tid + "%22'))", "View logs");
-    $("#tracking").parentElement.insertAdjacentHTML("afterend", `<div class="row">${trace}${logs}</div>`);
+    const logs = external(
+      kibana +
+        "/app/discover#/?_a=(index:parcel-logs,query:(language:kuery,query:'trace.id%20%3A%20%22" +
+        tid +
+        "%22'))",
+      "View logs",
+    );
+    $("#tracking").parentElement.insertAdjacentHTML(
+      "afterend",
+      `<div class="row">${trace}${logs}</div>`,
+    );
   }
   if (next)
     $("#advance").onclick = async (e) => {

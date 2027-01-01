@@ -29,6 +29,14 @@ Gateway and backend HTTP clients query Consul for passing instances before each 
 
 Consul uses one ephemeral development agent with no ACLs or TLS. Keep the management API local. A registry outage temporarily interrupts API routing.
 
+## Interactive service map
+
+Open [Services](http://localhost:8080/#Services). Select a node to highlight incoming and outgoing connections. Use the trace selector to isolate one request, or switch to Observability for the tracing and logging paths. The map uses the same SVG as the documentation. Its `data-node` and `data-edge` attributes identify the services and directed connections.
+
+The browser polls `/api/health` and `/api/topology` every ten seconds while the page is open. Backend timings include Consul discovery. The web and gateway indicators reflect successful API access, and the browser indicator uses its network status. RabbitMQ and Logstash probes check TCP listeners only. The other infrastructure probes use HTTP. Unknown indicates missing check data.
+
+Moving dots replay dependencies found in up to 60 recent Jaeger traces from the gateway over five minutes. They indicate recorded calls, including failed attempts, not current throughput. Registration and telemetry arrows describe configuration. A quiet map can mean no recent requests or missing traces.
+
 ## Distributed tracing and centralized logging
 
 Open **Services** for links to [Jaeger](http://localhost:16686) and [Kibana Discover](http://localhost:5601/app/discover). Override `JAEGER_PORT` or `KIBANA_PORT` in .env if needed. The first start downloads large images and Kibana may take several minutes to initialize.
@@ -66,6 +74,10 @@ The registry test temporarily takes the catalog out of discovery, verifies that 
 Inspect correlated HTTP logs with `docker compose logs -f gateway orders inventory payments`. Stop with `docker compose down`. Named volumes persist. Adding `-v` permanently deletes the project's local data.
 
 ## Architecture
+
+![Parcel Commerce services and protocol flows](docs/architecture.png)
+
+[Editable SVG](docs/architecture.svg) · [Full-resolution PNG](docs/architecture.png)
 
 ```mermaid
 flowchart LR

@@ -1,3 +1,5 @@
+from contextlib import nullcontext
+from opentelemetry.trace import get_current_span
 import os, sqlite3, requests
 import registry
 import telemetry
@@ -60,9 +62,10 @@ def health():
 def call(service, path="/", data=None, trace=None):
     trace = trace or (g.trace if has_request_context() else uuid4().hex)
     try:
-        with telemetry.tracer.start_as_current_span(
+        scope = nullcontext(get_current_span()) if path == "/health" else telemetry.tracer.start_as_current_span(
                 f"{service} {path}", kind=SpanKind.CLIENT,
-                attributes={"server.address": service}) as span:
+                attributes={"server.address": service})
+        with scope as span:
             r = requests.request("GET" if data is None else "POST",
                                  registry.discover(service) + path, json=data,
                                  headers={"X-Request-ID": trace, **telemetry.headers()},
