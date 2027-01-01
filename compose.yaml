@@ -3,20 +3,28 @@ x-api: &api
   image: parcel-commerce-api:local
   pull_policy: never
   restart: unless-stopped
+  depends_on:
+    consul: { condition: service_healthy }
   healthcheck:
-    test:
-      [
-        "CMD",
-        "python",
-        "-c",
-        "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')",
-      ]
+    test: ["CMD", "python", "registry.py"]
     interval: 10s
     start_interval: 2s
     start_period: 20s
     timeout: 4s
     retries: 5
 services:
+  consul:
+    image: hashicorp/consul:1.22
+    command: ["agent", "-dev", "-client=0.0.0.0", "-ui"]
+    restart: unless-stopped
+    ports: ["127.0.0.1:${CONSUL_PORT:-8500}:8500"]
+    healthcheck:
+      test: ["CMD", "consul", "operator", "raft", "list-peers"]
+      interval: 10s
+      start_interval: 2s
+      start_period: 20s
+      timeout: 4s
+      retries: 5
   web:
     image: nginx:alpine
     restart: unless-stopped
@@ -83,6 +91,7 @@ services:
       SERVICE: orders
       BROKER_PASSWORD: ${BROKER_PASSWORD:-localdemo}
     depends_on:
+      consul: { condition: service_healthy }
       rabbitmq: { condition: service_healthy }
     volumes: [orders:/data]
   shipping:
@@ -91,6 +100,7 @@ services:
       SERVICE: shipping
       BROKER_PASSWORD: ${BROKER_PASSWORD:-localdemo}
     depends_on:
+      consul: { condition: service_healthy }
       rabbitmq: { condition: service_healthy }
     volumes: [shipping:/data]
   notifications:
@@ -99,6 +109,7 @@ services:
       SERVICE: notifications
       BROKER_PASSWORD: ${BROKER_PASSWORD:-localdemo}
     depends_on:
+      consul: { condition: service_healthy }
       rabbitmq: { condition: service_healthy }
     volumes: [notifications:/data]
   recommendations:

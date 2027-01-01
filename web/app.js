@@ -283,10 +283,11 @@ function renderList() {
       );
     case "Services":
       return table(
-        "Service|Transport|Response time|Status",
+        "Service|Consul instance|Transport|Response time|Status",
         data.health.map((s) =>
           row([
             s.service,
+            s.instance || "—",
             "HTTP" +
               (["orders", "shipping", "notifications"].includes(s.service)
                 ? " + RabbitMQ"
@@ -331,7 +332,7 @@ function render() {
     Overview: "Monitor sales, orders and fulfillment across your store.",
     Payments: "Simulated transactions for orders placed in this workspace.",
     Notifications: "Payment confirmations from the order queue.",
-    Services: "Live HTTP checks from the API gateway.",
+    Services: "The gateway checks backend instances discovered through Consul.",
     Inventory: "Stock levels and top sellers by units sold.",
   };
   content.innerHTML =

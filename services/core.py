@@ -1,4 +1,5 @@
 import os, sqlite3, requests
+import registry
 from uuid import uuid4
 from flask import Flask, request, g, has_request_context
 
@@ -41,21 +42,28 @@ def trace():
 
 @app.after_request
 def log(response):
-    if request.path != "/health":
+    if not request.path.startswith("/health"):
         print(role, g.trace, request.path, response.status_code)
     return response
 
 
+@app.get("/health/<instance>")
+def instance_health(instance):
+    if instance != registry.INSTANCE:
+        raise Failure("Wrong instance", 404)
+    return health()
+
+
 @app.get("/health")
 def health():
-    return {"service": role, "ok": True}
+    return {"service": role, "ok": True, "instance": registry.INSTANCE}
 
 
 def call(service, path="/", data=None, trace=None):
     trace = trace or (g.trace if has_request_context() else uuid4().hex)
     try:
         r = requests.request("GET" if data is None else "POST",
-                             f"http://{service}:8000{path}", json=data,
+                             registry.discover(service) + path, json=data,
                              headers={"X-Request-ID": trace},
                              timeout=1 if path == "/health" else 8)
         result = r.json()
