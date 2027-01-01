@@ -110,6 +110,12 @@ Inspect correlated HTTP logs with `docker compose logs -f gateway orders invento
 
 ## Architecture
 
+![Microservice Architecture and Modular Architecture](docs/architecture-comparison.png)
+
+[Microservice Architecture PNG](docs/microservice-architecture.png) · [Portrait SVG](docs/microservice-architecture.svg) · [Side-by-side PNG](docs/architecture-comparison.png)
+
+### Original service map
+
 ![Parcel Commerce services and protocol flows](docs/architecture.png)
 
 [Editable SVG](docs/architecture.svg) · [Full-resolution PNG](docs/architecture.png)
