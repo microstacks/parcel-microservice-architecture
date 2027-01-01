@@ -1,8 +1,21 @@
 # Parcel Commerce
 
-A local commerce operations console with independently running HTTP services, durable RabbitMQ events, PostgreSQL and MongoDB databases owned by individual services, and Redis caching. Nginx, Consul, Jaeger and Kibana are published on loopback. Requires Docker with a recent Compose v2 supporting `start_interval`.
+A local commerce operations console with independently running HTTP services, durable RabbitMQ events, PostgreSQL and MongoDB databases owned by individual services, and Redis caching. Nginx, Consul, Jaeger and Kibana listen on all host IPv4 interfaces by default. Requires Docker with a recent Compose v2 supporting `start_interval`.
 
 ![Dashboard](docs/dashboard.png)
+
+## Network access
+
+Before starting on a Droplet, apply a DigitalOcean Cloud Firewall. The demo has no sign-in or TLS. Limit SSH and the management ports to trusted operator IPs. Only allow public HTTP for an intentional demo with disposable data. Anyone with access to the dashboard can place and advance simulated orders.
+
+| Endpoint | Default TCP port | Recommended access |
+|---|---:|---|
+| Parcel and its API | 80 | Demo audience |
+| Consul UI and management API | 8500 | Operators only |
+| Jaeger | 16686 | Operators only |
+| Kibana | 5601 | Operators only |
+
+To bind only to the Droplet's public IPv4 address, set `PUBLIC_IP` in the repository's `.env` file to that address. It must be assigned to a host interface. The default `0.0.0.0` also accepts connections on private interfaces. Use `PUBLIC_IP=127.0.0.1` for a local-only deployment. PostgreSQL, MongoDB, Redis, RabbitMQ, Elasticsearch and Logstash stay on the internal Docker network.
 
 ## Run
 
@@ -15,7 +28,7 @@ docker compose wait kibana-setup
 docker compose ps
 ```
 
-Open [localhost:8080](http://localhost:8080). Set `PORT` in a local .env file to change the port. To override the local RabbitMQ password set `BROKER_PASSWORD` before the first run. RabbitMQ stores its initial credentials in the broker volume.
+Open `http://YOUR_DROPLET_IP/` or [localhost](http://localhost/) for local testing. Set `PORT` in a local .env file to change the port. To override the local RabbitMQ password set `BROKER_PASSWORD` before the first run. RabbitMQ stores its initial credentials in the broker volume.
 
 Select **New order**, choose a customer, product and quantity, and place the order. The detail view shows a tracking reference when the shipping worker processes the event. Mark the order shipped and delivered. Check inventory, payments and notifications to see the effects. Refresh the Services page to poll HTTP health and latency.
 
@@ -53,17 +66,17 @@ The override mounts the seven legacy volumes read-only. The importer checks inte
 
 ## Service registry
 
-Open [Consul](http://localhost:8500/ui/) to inspect the gateway and eight backend APIs. Set `CONSUL_PORT` to change the host port. Consul also lists its own built-in service. The [Services page](http://localhost:8080/#Services) shows which backend instances responded.
+Open `http://YOUR_DROPLET_IP:8500/ui/` or [local Consul](http://localhost:8500/ui/) to inspect the gateway and eight backend APIs. Set `CONSUL_PORT` to change the host port. Consul also lists its own built-in service. The [Services page](http://localhost/#Services) shows which backend instances responded.
 
 Each API registers its container IP, port and unique instance ID. Consul probes an instance-specific HTTP endpoint every three seconds with a two-second timeout. Compose waits for the instance to pass. On shutdown the API deregisters. If it crashes, Consul excludes failing checks and schedules removal after a minute in critical state. Each API checks its registration every five seconds and restores it if missing, including after Consul restarts.
 
 Gateway and backend HTTP clients query Consul for passing instances before each request and choose one at random. Discovery failures return 503. Compose DNS still connects Nginx to the gateway and provides the bootstrap addresses for Consul and RabbitMQ.
 
-Consul uses one ephemeral development agent with no ACLs or TLS. Keep the management API local. A registry outage temporarily interrupts API routing.
+Consul uses one ephemeral development agent with no ACLs or TLS. Restrict its management API in the cloud firewall. A registry outage temporarily interrupts API routing.
 
 ## Interactive service map
 
-Open [Services](http://localhost:8080/#Services). The single diagram shows the browser, all 19 running Compose services and 63 directed connections. Select a node to highlight incoming and outgoing connections. Use the trace selector to isolate one request, or select **Observability** to highlight tracing and logging paths on the same canvas. The map uses the same SVG as the documentation. Generate it with `python3 tools/architecture.py` and verify it with `python3 tests/test_architecture.py`. Its `data-node` and `data-edge` attributes identify the services and directed connections.
+Open [Services](http://localhost/#Services). The single diagram shows the browser, all 19 running Compose services and 63 directed connections. Select a node to highlight incoming and outgoing connections. Use the trace selector to isolate one request, or select **Observability** to highlight tracing and logging paths on the same canvas. The map uses the same SVG as the documentation. Generate it with `python3 tools/architecture.py` and verify it with `python3 tests/test_architecture.py`. Its `data-node` and `data-edge` attributes identify the services and directed connections.
 
 The browser polls `/api/health` and `/api/topology` every ten seconds while the page is open. Backend timings include Consul discovery. The web and gateway indicators reflect successful API access, and the browser indicator uses its network status. RabbitMQ and Logstash probes check TCP listeners only. The other infrastructure probes use HTTP. Unknown indicates missing check data.
 
@@ -71,7 +84,7 @@ Moving dots replay dependencies found in up to 60 recent Jaeger traces from the 
 
 ## Distributed tracing and centralized logging
 
-Open **Services** for links to [Jaeger](http://localhost:16686) and [Kibana Discover](http://localhost:5601/app/discover). Override `JAEGER_PORT` or `KIBANA_PORT` in .env if needed. The first start downloads large images and Kibana may take several minutes to initialize.
+Open **Services** for Jaeger and Kibana links using the current browser hostname. Override `JAEGER_PORT` or `KIBANA_PORT` in .env if needed. The first start downloads large images and Kibana may take several minutes to initialize.
 
 1. Create an order and wait a few seconds for ingestion. Open **View trace** or **View logs** in its detail panel. The browser remembers these links until the page reloads.
 2. For API requests copy the `X-Trace-ID` response header. Paste it into Jaeger or search the **Parcel services** data view in Discover with `trace.id : "your-id"`. Expand the time picker for older orders.
@@ -79,7 +92,7 @@ Open **Services** for links to [Jaeger](http://localhost:16686) and [Kibana Disc
 
 All nine Python services send OpenTelemetry spans via OTLP/HTTP. Jaeger keeps up to 3,000 traces in memory. Restarting it clears traces. Application logs go to stdout and a background TCP sender that feeds Logstash. Structured events include service, level, timestamp and, within a span, trace and span IDs. Infrastructure container logs remain available through Docker. The per-process log queue holds 1,000 records. Outages and restarts can lose telemetry. No request bodies are logged.
 
-Logstash creates daily `parcel-logs-*` indices in a private Elasticsearch volume. The one-time Kibana setup creates a data view. The stack has no automatic log expiry. Development endpoints have no authentication or TLS. Keep them local.
+Logstash creates daily `parcel-logs-*` indices in a private Elasticsearch volume. The one-time Kibana setup creates a data view. The stack has no automatic log expiry. Development endpoints have no authentication or TLS. Restrict access at the network edge.
 
 ## Test
 

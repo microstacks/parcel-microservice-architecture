@@ -54,7 +54,8 @@ function go(k) {
   if (location.hash === "#" + k) load();
   else location.hash = k;
 }
-let jaeger, kibana;
+const monitorOrigin = (port) => `${location.protocol}//${location.hostname}:${port}`;
+let jaeger = monitorOrigin(16686), kibana = monitorOrigin(5601);
 const checkoutTraces = new Map();
 function external(url, title) {
   return `<a class="link" target="_blank" rel="noopener" href="${url}">${title} ↗</a>`;
@@ -75,12 +76,8 @@ async function api(path, body) {
   const result = await response.json();
   if (!response.ok) throw Error(result.error || "Request failed");
   if (path === "health") {
-    jaeger =
-      "http://localhost:" +
-      Number(response.headers.get("X-Jaeger-Port") || 16686);
-    kibana =
-      "http://localhost:" +
-      Number(response.headers.get("X-Kibana-Port") || 5601);
+    jaeger = monitorOrigin(Number(response.headers.get("X-Jaeger-Port") || 16686));
+    kibana = monitorOrigin(Number(response.headers.get("X-Kibana-Port") || 5601));
   }
   const tid = response.headers.get("X-Trace-ID");
   if (path === "orders" && body && /^[a-f0-9]{32}$/.test(tid))
@@ -96,8 +93,6 @@ async function load() {
     .forEach((b) => b.classList.toggle("active", b.textContent === page));
   query = "";
   if (page === "Services") {
-    jaeger ||= "http://localhost:16686";
-    kibana ||= "http://localhost:5601";
     data.health = [];
     render();
     await mountArchitecture(id);
@@ -372,7 +367,9 @@ function openModal(title, body) {
   modal.showModal();
 }
 function create(id = 1) {
-  const ref = crypto.randomUUID();
+  // HTTP on a remote IP does not provide crypto.randomUUID.
+  const ref = Array.from(crypto.getRandomValues(new Uint8Array(16)),
+    byte => byte.toString(16).padStart(2, "0")).join("");
   openModal(
     "New order",
     `<form>

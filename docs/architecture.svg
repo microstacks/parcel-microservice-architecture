@@ -105,7 +105,7 @@
 <rect x="501.0" y="175" width="234" height="150" rx="17" fill="white" stroke="#192b44" stroke-width="2.6"/>
 <g class="icon" transform="translate(589 185) scale(.91)"><path fill="#33c892" d="M32 2 59 17v31L32 63 5 48V17Z"/><path stroke="white" stroke-width="7" d="M21 46V18l22 28V18"/></g>
 <text x="618" y="274" font-size="25" font-weight="700" fill="#192b44" text-anchor="middle" >Nginx</text>
-<text x="618" y="302" font-size="18" font-weight="500" fill="#526581" text-anchor="middle" >Web UI  ·  :8080</text>
+<text x="618" y="302" font-size="18" font-weight="500" fill="#526581" text-anchor="middle" >Web UI  ·  :80</text>
 </g>
 <g data-node="gateway">
 <rect x="883.0" y="190" width="234" height="150" rx="14" fill="#e3eaf3" stroke="none" stroke-width="2"/>

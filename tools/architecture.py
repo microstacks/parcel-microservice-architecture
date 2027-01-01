@@ -155,7 +155,7 @@ edge("logstash","elasticsearch","M1850 865V983")
 edge("kibana","elasticsearch","M1850 1285V1140")
 
 node("browser",228,250,"Web client","Desktop & mobile","web")
-node("web",618,250,"Nginx","Web UI  ·  :8080","nginx")
+node("web",618,250,"Nginx","Web UI  ·  :80","nginx")
 node("gateway",1000,260,"API gateway","Flask + Waitress",color=blue,fill="#edf7ff")
 node("customers",520,530,"Customers","Profiles")
 node("payments",840,530,"Payments","Simulated charges")
