@@ -57,12 +57,14 @@ print("PASS: Logstash to Elasticsearch, matching span IDs and Kibana data view")
 snapshot = requests.get(api+"topology", timeout=10).json()
 checks = {c["service"]: c["ok"] for c in snapshot["checks"]}
 assert all(checks[name] for name in ("consul", "rabbitmq", "jaeger", "logstash",
-                                     "elasticsearch", "kibana")), checks
+                                     "elasticsearch", "kibana", "postgres", "mongodb", "redis")), checks
 checkout = next(t for t in snapshot["traces"] if t["id"] == tid)
-assert set(checkout["edges"]) == {
+assert {
     "gateway orders", "orders inventory", "orders payments", "orders customers",
     "orders catalog", "orders rabbitmq", "rabbitmq notifications", "rabbitmq shipping",
-}
+    "orders postgres", "inventory postgres", "payments postgres", "shipping postgres",
+    "notifications mongodb", "catalog redis", "customers redis",
+} <= set(checkout["edges"]), checkout
 import xml.etree.ElementTree as ET
 diagram = requests.get("http://web/architecture.svg", timeout=5)
 diagram.raise_for_status()

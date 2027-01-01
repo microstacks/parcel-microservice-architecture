@@ -639,26 +639,59 @@ dialog .primary {
   }
 }
 
-.map-foot .key {
+:is(.map-foot, #data-health) .key {
   display: inline-flex;
   align-items: center;
   margin-right: 14px;
   gap: 5px;
 }
-.map-foot .key:before {
+:is(.map-foot, #data-health) .key:before {
   content: "";
   width: 9px;
   height: 9px;
   border-radius: 50%;
   background: #94a3b8;
 }
-.map-foot .up:before {
+:is(.map-foot, #data-health) .up:before {
   background: #07966b;
 }
-.map-foot .down-map:before {
+:is(.map-foot, #data-health) .down-map:before {
   background: #e04456;
 }
 #canvas animateMotion,
 #canvas circle {
   pointer-events: none;
+}
+
+#data-health {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+  padding: 12px 18px;
+  border-bottom: 1px solid var(--line);
+  color: var(--soft);
+  font-size: 12px;
+}
+#data-health button.key {
+  margin: 0;
+  padding: 5px 10px;
+  min-height: 30px;
+  color: var(--ink);
+  font-size: 13px;
+}
+#data-health span {
+  margin-left: auto;
+}
+@media (max-width: 750px) {
+  #data-health {
+    padding: 8px;
+  }
+  #data-health span {
+    margin-left: 0;
+  }
+  .map-tabs {
+    max-width: 100%;
+    flex-wrap: wrap;
+  }
 }

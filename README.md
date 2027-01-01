@@ -1,12 +1,12 @@
 # Parcel Commerce
 
-A local commerce operations console with independently running HTTP services, durable RabbitMQ events and a private SQLite volume per stateful service. Nginx, Consul, Jaeger and Kibana are published on loopback. Requires Docker with a recent Compose v2 supporting `start_interval`.
+A local commerce operations console with independently running HTTP services, durable RabbitMQ events, PostgreSQL and MongoDB databases owned by individual services, and Redis caching. Nginx, Consul, Jaeger and Kibana are published on loopback. Requires Docker with a recent Compose v2 supporting `start_interval`.
 
 ![Dashboard](docs/dashboard.png)
 
 ## Run
 
-From this directory, build the shared Python image once and start all services.
+For a new deployment, build the shared Python image and start the stack. **For an existing SQLite deployment, follow the migration steps below before the first start.**
 
 ```sh
 docker compose build gateway
@@ -18,6 +18,38 @@ docker compose ps
 Open [localhost:8080](http://localhost:8080). Set `PORT` in a local .env file to change the port. To override the local RabbitMQ password set `BROKER_PASSWORD` before the first run. RabbitMQ stores its initial credentials in the broker volume.
 
 Select **New order**, choose a customer, product and quantity, and place the order. The detail view shows a tracking reference when the shipping worker processes the event. Mark the order shipped and delivered. Check inventory, payments and notifications to see the effects. Refresh the Services page to poll HTTP health and latency.
+
+## Databases and cache
+
+The Services page has a **Data stores** tab. Select a database or Redis to see its clients. The gateway runs a PostgreSQL query, MongoDB ping and Redis ping. Redis displays server-wide key counts, hits and misses since startup, including other Redis operations. Trace filtering shows observed database and cache calls alongside service calls.
+
+| Service | Source of truth | Redis read TTL |
+| --- | --- | --- |
+| Customers | PostgreSQL | 120 s |
+| Orders and event outbox | PostgreSQL | 10 s |
+| Inventory and reservations | PostgreSQL | 10 s |
+| Payments | PostgreSQL | 10 s |
+| Shipping | PostgreSQL | 5 s |
+| Catalog | MongoDB | 300 s |
+| Notifications | MongoDB | 5 s |
+| Recommendations | Orders and inventory APIs | 20 s |
+
+One PostgreSQL server and one MongoDB server host seven logical databases. Each has its own service account. The one-shot `db-init` job provisions credentials, applies the initial schema and seeds new stores only once. All three data ports are internal. Local credentials in Compose are development defaults. Set overrides in .env before initialization. Existing accounts require separate password rotation.
+
+The eight backend services share a Redis credential and use service-prefixed keys. Redis is disposable. It uses a 64 MB LRU limit and stores one expiring JSON list per service. Check the `X-Cache` response header for HIT, MISS or BYPASS. A committed write invalidates affected lists, including recommendation dependencies. Redis WATCH prevents an overlapping read from restoring a stale entry. On Redis failure reads fall back to the source. If invalidation fails while an old entry survives, it can be stale until TTL expiry. Stock checks, idempotency, event deduplication and payment records remain authoritative in the databases.
+
+### Import from SQLite once
+
+Stop the previous deployment with its original Compose file. Keep the project name and all seven old volumes. Back them up before switching versions. From the new checkout, before seeding the new databases, run
+
+```sh
+docker compose build gateway
+docker compose up -d --wait postgres mongodb
+docker compose -f compose.yaml -f compose.migrate.yaml run --rm --no-deps db-init
+docker compose up -d --wait
+```
+
+The override mounts the seven legacy volumes read-only. The importer checks integrity, copies data, verifies each table or collection, and advances the order sequence. It skips previously imported databases and refuses to import over seeded databases. Review the verification output before startup. Normal operation uses no SQLite files. The previous volumes are point-in-time copies and receive no new writes.
 
 ## Service registry
 
@@ -43,7 +75,7 @@ Open **Services** for links to [Jaeger](http://localhost:16686) and [Kibana Disc
 
 1. Create an order and wait a few seconds for ingestion. Open **View trace** or **View logs** in its detail panel. The browser remembers these links until the page reloads.
 2. For API requests copy the `X-Trace-ID` response header. Paste it into Jaeger or search the **Parcel services** data view in Discover with `trace.id : "your-id"`. Expand the time picker for older orders.
-3. Inspect the gateway, orders, catalog, customers, inventory and payments spans. The orders outbox saves W3C trace context in SQLite. Its publisher injects that context into RabbitMQ messages for the shipping and notification workers.
+3. Inspect the gateway, orders, catalog, customers, inventory and payments spans. The orders outbox saves W3C trace context in PostgreSQL. Its publisher injects that context into RabbitMQ messages for the shipping and notification workers.
 
 All nine Python services send OpenTelemetry spans via OTLP/HTTP. Jaeger keeps up to 3,000 traces in memory. Restarting it clears traces. Application logs go to stdout and a background TCP sender that feeds Logstash. Structured events include service, level, timestamp and, within a span, trace and span IDs. Infrastructure container logs remain available through Docker. The per-process log queue holds 1,000 records. Outages and restarts can lose telemetry. No request bodies are logged.
 
@@ -62,9 +94,12 @@ The observability test places one additional paid order and matches its Jaeger t
 
 ```sh
 export PORT=8081 CONSUL_PORT=8501
-docker compose -p parcel-test up -d --wait web catalog inventory orders payments customers recommendations shipping notifications
+docker compose -p parcel-test up -d --wait web catalog inventory orders payments customers recommendations shipping notifications redis
 docker compose -p parcel-test run --rm --no-deps test python /tests/test_registry.py
 docker compose -p parcel-test run --rm --no-deps test
+docker compose -p parcel-test run --rm --no-deps test python /tests/test_storage.py
+docker compose -p parcel-test stop redis
+docker compose -p parcel-test run --rm --no-deps test python /tests/test_storage.py offline
 docker compose -p parcel-test down
 unset PORT CONSUL_PORT
 ```
@@ -103,6 +138,9 @@ flowchart LR
   O --> Q{RabbitMQ}
   Q --> S
   Q --> A
+  O & I & U & P & S --> PG[(PostgreSQL)]
+  A & C --> M[(MongoDB)]
+  O & I & U & P & S & A & C & R --> Cache[(Redis)]
   APIs[All Python APIs] -->|OTLP| J[Jaeger]
   APIs -->|JSON over TCP| L[Logstash]
   L --> E[Elasticsearch]

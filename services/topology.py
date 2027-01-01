@@ -4,7 +4,16 @@ import re
 import socket
 from time import monotonic, time
 
+import os
+
 import requests
+import psycopg
+from pymongo import MongoClient
+from pymongo.errors import PyMongoError
+from storage import cache, redis
+
+mongo = MongoClient("mongodb", connect=False, serverSelectionTimeoutMS=1500, socketTimeoutMS=1500)
+DATA = {"postgres": "SELECT 1", "mongodb": "ping", "redis": "PING"}
 
 HTTP = {
     "consul": "http://consul:8500/v1/status/leader",
@@ -19,7 +28,20 @@ def probe(name):
     start = monotonic()
     result = {"service": name, "check": "TCP" if name in TCP else "HTTP"}
     try:
-        if name in TCP:
+        if name in DATA:
+            result["check"] = DATA[name]
+            if name == "postgres":
+                with psycopg.connect(host="postgres", dbname="postgres", user="gateway",
+                                     password=os.environ["DB_PASSWORD"], connect_timeout=2) as c:
+                    ok = c.execute("SELECT 1").fetchone() == (1,)
+            elif name == "mongodb":
+                ok = bool(mongo.admin.command("ping")["ok"])
+            else:
+                ok = cache.ping()
+                info = cache.info("stats")
+                result.update(hits=info["keyspace_hits"], misses=info["keyspace_misses"],
+                              keys=cache.dbsize())
+        elif name in TCP:
             with socket.create_connection((name, TCP[name]), timeout=1):
                 ok = True
         else:
@@ -31,7 +53,7 @@ def probe(name):
             if name == "elasticsearch":
                 ok = response.json()["status"] in ("green", "yellow")
         return dict(result, ok=ok, ms=round((monotonic()-start)*1000))
-    except (OSError, ValueError, KeyError):
+    except (OSError, ValueError, KeyError, psycopg.Error, PyMongoError, redis.RedisError):
         return dict(result, ok=False)
 
 
@@ -45,6 +67,10 @@ def summarize(trace):
         op = span["operationName"]
         if service == "gateway" and op.startswith(("POST ", "GET ")):
             root = span
+        for tag in span.get("tags", []):
+            if tag["key"] == "db.system" and tag["value"] in ("postgresql", "mongodb", "redis"):
+                target = "postgres" if tag["value"] == "postgresql" else tag["value"]
+                edges.add(f"{service} {target}")
         if service == "orders" and op == "paid publish":
             edges.add("orders rabbitmq")
         for ref in span.get("references", []):
@@ -75,7 +101,7 @@ def recent():
 
 
 def snapshot():
-    with ThreadPoolExecutor(7) as pool:
+    with ThreadPoolExecutor(10) as pool:
         traces = pool.submit(recent)
-        checks = list(pool.map(probe, [*HTTP, *TCP]))
+        checks = list(pool.map(probe, [*HTTP, *TCP, *DATA]))
         return {"checks": checks, "traces": traces.result()}

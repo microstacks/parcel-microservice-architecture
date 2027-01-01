@@ -5,6 +5,7 @@ x-api: &api
   pull_policy: never
   restart: unless-stopped
   depends_on:
+    db-init: { condition: service_completed_successfully }
     consul: { condition: service_healthy }
   healthcheck:
     test: ["CMD", "python", "registry.py"]
@@ -14,6 +15,61 @@ x-api: &api
     timeout: 4s
     retries: 5
 services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    volumes: [pg-data:/var/lib/postgresql/data]
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-parcel-local-pg}
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres"]
+      interval: 5s
+      timeout: 4s
+      retries: 20
+  mongodb:
+    image: mongo:7
+    restart: unless-stopped
+    command: ["mongod", "--wiredTigerCacheSizeGB", "0.25", "--bind_ip_all"]
+    volumes: [mongo-data:/data/db, mongo-config:/data/configdb]
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: root
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_PASSWORD:-parcel-local-mongo}
+    healthcheck:
+      test: ["CMD-SHELL", "mongosh --quiet --eval 'db.adminCommand({ping:1}).ok' | grep 1"]
+      interval: 30s
+      start_period: 90s
+      start_interval: 6s
+      timeout: 15s
+      retries: 6
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--requirepass", "${REDIS_PASSWORD:-parcel-local-cache}", "--maxmemory", "64mb", "--maxmemory-policy", "allkeys-lru", "--save", "", "--appendonly", "no"]
+    environment:
+      REDISCLI_AUTH: ${REDIS_PASSWORD:-parcel-local-cache}
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli ping | grep -q PONG"]
+      interval: 10s
+      timeout: 4s
+  db-init:
+    image: parcel-commerce-api:local
+    pull_policy: never
+    command: python bootstrap.py
+    depends_on:
+      postgres: { condition: service_healthy }
+      mongodb: { condition: service_healthy }
+    environment:
+      PG_ADMIN: ${POSTGRES_PASSWORD:-parcel-local-pg}
+      MONGO_ADMIN: ${MONGO_PASSWORD:-parcel-local-mongo}
+      CUSTOMERS_PASSWORD: ${CUSTOMERS_PASSWORD:-parcel-customers}
+      ORDERS_PASSWORD: ${ORDERS_PASSWORD:-parcel-orders}
+      INVENTORY_PASSWORD: ${INVENTORY_PASSWORD:-parcel-inventory}
+      PAYMENTS_PASSWORD: ${PAYMENTS_PASSWORD:-parcel-payments}
+      SHIPPING_PASSWORD: ${SHIPPING_PASSWORD:-parcel-shipping}
+      CATALOG_PASSWORD: ${CATALOG_PASSWORD:-parcel-catalog}
+      NOTIFICATIONS_PASSWORD: ${NOTIFICATIONS_PASSWORD:-parcel-notifications}
+      GATEWAY_PASSWORD: ${GATEWAY_PASSWORD:-parcel-gateway}
+    restart: "no"
   jaeger:
     image: jaegertracing/all-in-one:1.76.0
     restart: unless-stopped
@@ -139,66 +195,75 @@ services:
     <<: *api
     environment:
       SERVICE: gateway
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-parcel-local-cache}
+      DB_PASSWORD: ${GATEWAY_PASSWORD:-parcel-gateway}
       JAEGER_PORT: ${JAEGER_PORT:-16686}
       KIBANA_PORT: ${KIBANA_PORT:-5601}
   catalog:
     <<: *api
     environment:
       SERVICE: catalog
-    volumes: [catalog:/data]
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-parcel-local-cache}
+      DB_PASSWORD: ${CATALOG_PASSWORD:-parcel-catalog}
   customers:
     <<: *api
     environment:
       SERVICE: customers
-    volumes: [customers:/data]
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-parcel-local-cache}
+      DB_PASSWORD: ${CUSTOMERS_PASSWORD:-parcel-customers}
   inventory:
     <<: *api
     environment:
       SERVICE: inventory
-    volumes: [inventory:/data]
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-parcel-local-cache}
+      DB_PASSWORD: ${INVENTORY_PASSWORD:-parcel-inventory}
   payments:
     <<: *api
     environment:
       SERVICE: payments
-    volumes: [payments:/data]
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-parcel-local-cache}
+      DB_PASSWORD: ${PAYMENTS_PASSWORD:-parcel-payments}
   orders:
     <<: *api
     environment:
       SERVICE: orders
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-parcel-local-cache}
+      DB_PASSWORD: ${ORDERS_PASSWORD:-parcel-orders}
       BROKER_PASSWORD: ${BROKER_PASSWORD:-localdemo}
     depends_on:
+      db-init: { condition: service_completed_successfully }
       consul: { condition: service_healthy }
       rabbitmq: { condition: service_healthy }
-    volumes: [orders:/data]
   shipping:
     <<: *api
     environment:
       SERVICE: shipping
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-parcel-local-cache}
+      DB_PASSWORD: ${SHIPPING_PASSWORD:-parcel-shipping}
       BROKER_PASSWORD: ${BROKER_PASSWORD:-localdemo}
     depends_on:
+      db-init: { condition: service_completed_successfully }
       consul: { condition: service_healthy }
       rabbitmq: { condition: service_healthy }
-    volumes: [shipping:/data]
   notifications:
     <<: *api
     environment:
       SERVICE: notifications
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-parcel-local-cache}
+      DB_PASSWORD: ${NOTIFICATIONS_PASSWORD:-parcel-notifications}
       BROKER_PASSWORD: ${BROKER_PASSWORD:-localdemo}
     depends_on:
+      db-init: { condition: service_completed_successfully }
       consul: { condition: service_healthy }
       rabbitmq: { condition: service_healthy }
-    volumes: [notifications:/data]
   recommendations:
     <<: *api
     environment:
       SERVICE: recommendations
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-parcel-local-cache}
 volumes:
   elastic-data:
   broker:
-  catalog:
-  customers:
-  inventory:
-  payments:
-  orders:
-  shipping:
-  notifications:
+  pg-data:
+  mongo-data:
+  mongo-config:

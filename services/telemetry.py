@@ -96,6 +96,8 @@ def install(app):
             if response.status_code >= 500:
                 span.set_status(StatusCode.ERROR)
             response.headers["X-Trace-ID"] = format(span.get_span_context().trace_id, "032x")
+            if "cache_status" in g:
+                response.headers["X-Cache"] = g.cache_status
             log(f"{request.method} {request.path}", status=response.status_code,
                 request_id=g.trace, level="ERROR" if response.status_code >= 500 else "INFO")
         return response

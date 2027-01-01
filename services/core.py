@@ -1,6 +1,6 @@
 from contextlib import nullcontext
 from opentelemetry.trace import get_current_span
-import os, sqlite3, requests
+import os, requests
 import registry
 import telemetry
 from opentelemetry.trace import SpanKind, StatusCode
@@ -11,21 +11,10 @@ app = Flask(__name__)
 role = os.environ["SERVICE"]
 
 
-def db():
-    if "db" not in g:
-        g.db = sqlite3.connect("/data/store.db", timeout=10)
-        g.db.row_factory = sqlite3.Row
-    return g.db
-
-
 @app.teardown_appcontext
 def close(_):
     if "db" in g:
         g.db.close()
-
-
-def rows(sql, args=()):
-    return [dict(r) for r in db().execute(sql, args)]
 
 
 class Failure(Exception):
@@ -73,6 +62,8 @@ def call(service, path="/", data=None, trace=None):
             span.set_attribute("http.response.status_code", r.status_code)
             if not r.ok:
                 span.set_status(StatusCode.ERROR)
+            if role == "gateway" and has_request_context() and "X-Cache" in r.headers:
+                g.cache_status = r.headers["X-Cache"]
             result = r.json()
     except (requests.RequestException, ValueError):
         raise Failure(f"{service} unavailable", 503)

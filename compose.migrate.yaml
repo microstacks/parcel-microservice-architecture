@@ -1,0 +1,35 @@
+# Add only for the first import from the stopped SQLite deployment.
+services:
+  db-init:
+    environment:
+      IMPORT_SQLITE: "1"
+    volumes:
+      - legacy-customers:/legacy/customers:ro
+      - legacy-orders:/legacy/orders:ro
+      - legacy-inventory:/legacy/inventory:ro
+      - legacy-payments:/legacy/payments:ro
+      - legacy-shipping:/legacy/shipping:ro
+      - legacy-catalog:/legacy/catalog:ro
+      - legacy-notifications:/legacy/notifications:ro
+volumes:
+  legacy-customers:
+    external: true
+    name: ${COMPOSE_PROJECT_NAME}_customers
+  legacy-orders:
+    external: true
+    name: ${COMPOSE_PROJECT_NAME}_orders
+  legacy-inventory:
+    external: true
+    name: ${COMPOSE_PROJECT_NAME}_inventory
+  legacy-payments:
+    external: true
+    name: ${COMPOSE_PROJECT_NAME}_payments
+  legacy-shipping:
+    external: true
+    name: ${COMPOSE_PROJECT_NAME}_shipping
+  legacy-catalog:
+    external: true
+    name: ${COMPOSE_PROJECT_NAME}_catalog
+  legacy-notifications:
+    external: true
+    name: ${COMPOSE_PROJECT_NAME}_notifications

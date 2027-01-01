@@ -3,11 +3,12 @@ async function mountArchitecture(id) {
   const active = () => epoch === id && root.isConnected;
   root.innerHTML = `<div class="card map-card">
     <div class="map-tools">
-      <div class="map-tabs"><button aria-pressed="true">Architecture</button><button aria-pressed="false">Observability</button></div>
+      <div class="map-tabs"><button aria-pressed="true">Architecture</button><button aria-pressed="false">Observability</button><button aria-pressed="false">Data stores</button></div>
       <select id="trace-choice" aria-label="Filter by recent trace"><option>Loading traces…</option></select>
       <div class="zoom"><button aria-label="Zoom out">−</button><button>Fit</button><button aria-label="Zoom in">+</button></div>
     </div>
     <div class="map-info"><span id="health-count">Checking services…</span><span id="traffic"></span><span id="updated"></span></div>
+    <div id="data-health"></div>
     <div id="inspector" hidden></div>
     <div id="canvas">Loading diagram…</div>
     <div class="map-foot"><span class="key up">Online</span> <span class="key down-map">Unreachable</span> <span class="key unknown">Unknown</span> Moving dots replay recent Jaeger spans. Arrows show configured dependencies.</div>
@@ -45,6 +46,8 @@ async function mountArchitecture(id) {
     gateway: "API gateway",
     catalog: "Product catalog",
     rabbitmq: "RabbitMQ",
+    mongodb: "MongoDB",
+    postgres: "PostgreSQL",
   };
   const title = (name) => names[name] || name[0].toUpperCase() + name.slice(1);
   let selected = "",
@@ -55,8 +58,15 @@ async function mountArchitecture(id) {
     timer;
   const tabs = [...root.querySelectorAll(".map-tabs button")];
   const zoom = [...root.querySelectorAll(".zoom button")];
+  function nodeLayer(node) {
+    const y = node.getBBox().y;
+    return y >= 1740 ? 2 : y >= 1210 ? 1 : 0;
+  }
   function resize() {
-    svg.setAttribute("viewBox", layer ? "0 1210 1600 510" : "0 110 1600 1100");
+    svg.setAttribute(
+      "viewBox",
+      ["0 110 1600 1100", "0 1210 1600 510", "0 1720 1600 440"][layer],
+    );
     svg.style.width = scale * 100 + "%";
     svg.style.minWidth = scale * 780 + "px";
     zoom[0].disabled = scale <= Math.min(0.5, canvas.clientWidth / 780);
@@ -82,10 +92,7 @@ async function mountArchitecture(id) {
     layer = n;
     tabs.forEach((b, i) => b.setAttribute("aria-pressed", String(i === n)));
     for (const node of nodes)
-      node.setAttribute(
-        "tabindex",
-        Number(node.getBBox().y >= 1210) === n ? "0" : "-1",
-      );
+      node.setAttribute("tabindex", nodeLayer(node) === n ? "0" : "-1");
     canvas.scrollTo(0, 0);
     resize();
   }
@@ -104,7 +111,8 @@ async function mountArchitecture(id) {
       const visible = nodes.find(
         (n) => n.dataset.node === name && n.tabIndex === 0,
       );
-      if (!visible) switchLayer(1 - layer);
+      if (!visible)
+        switchLayer(nodeLayer(nodes.find((n) => n.dataset.node === name)));
     }
     paint();
     const target = nodes.find(
@@ -254,6 +262,26 @@ async function mountArchitecture(id) {
       checks.web = { ok: true };
       checks.gateway = { ok: true };
     }
+    const redis = checks.redis;
+    const stores = $("#data-health");
+    stores.innerHTML =
+      ["postgres", "mongodb", "redis"]
+        .map((name) => {
+          const c = checks[name];
+          const state = !c ? "unknown" : c.ok ? "up" : "down-map";
+          return `<button class="key ${state}" data-store="${name}">${title(name)} <small>${!c ? "Unknown" : c.ok ? c.ms + " ms" : "Offline"}</small></button>`;
+        })
+        .join("") +
+      (redis?.ok
+        ? `<span>Redis · ${redis.keys} keys · ${redis.hits} hits · ${redis.misses} misses</span>`
+        : "");
+    stores.querySelectorAll("button").forEach(
+      (b) =>
+        (b.onclick = () => {
+          switchLayer(2);
+          select(b.dataset.store);
+        }),
+    );
     const online = backends.filter((c) => c.ok).length;
     data.health = backends;
     $(".results").innerHTML = health.value

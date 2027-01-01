@@ -4,7 +4,8 @@ import os
 import threading
 import time
 import pika
-from core import app, db, rows, role
+from core import app, role
+from storage import db, rows, invalidate, span
 
 
 def run():
@@ -20,12 +21,13 @@ def run():
                     channel.queue_bind(queue, "paid")
                 if role == "orders":
                     channel.confirm_delivery()
-                    while True:
-                        with app.app_context():
+                    # Reuse one autocommit connection for the publisher loop.
+                    with app.app_context():
+                        while True:
                             for order in rows("""SELECT id,traceparent FROM orders
                                     LEFT JOIN contexts USING(id) WHERE sent=0 AND status!='Pending'"""):
                                 publish(channel, order)
-                        conn.sleep(0.5)
+                            conn.sleep(0.5)
                 else:
                     channel.basic_consume(role, consume)
                     channel.start_consuming()
@@ -42,9 +44,11 @@ def publish(channel, order):
             attributes={"messaging.system": "rabbitmq", "order.id": oid}):
         props = pika.BasicProperties(delivery_mode=2, headers=telemetry.headers())
         channel.basic_publish("paid", "", str(oid).encode(), props, mandatory=True)
-        with db() as c:
-            c.execute("UPDATE orders SET sent=1 WHERE id=?", (oid,))
-            c.execute("DELETE FROM contexts WHERE id=?", (oid,))
+        c = db()
+        with c.transaction():
+            c.execute("UPDATE orders SET sent=1 WHERE id=%s", (oid,))
+            c.execute("DELETE FROM contexts WHERE id=%s", (oid,))
+        invalidate("orders")
         telemetry.log("Payment event published", order_id=oid)
 
 
@@ -59,8 +63,15 @@ def consume(channel, method, props, body):
 def process(channel, method, body):
     oid = int(body)
     message = f"Tracking PX{oid:08}" if role == "shipping" else f"Payment received for order #{oid}"
-    with app.app_context(), db() as c:
-        c.execute("INSERT OR IGNORE INTO events VALUES(?,?)", (oid, message))
+    with app.app_context():
+        if role == "shipping":
+            db().execute("INSERT INTO events VALUES(%s,%s) ON CONFLICT DO NOTHING", (oid, message))
+        else:
+            from storage import documents
+            with span("mongodb", "update"):
+                documents.events.update_one({"_id": oid}, {"$setOnInsert": {
+                    "id": oid, "message": message}}, upsert=True)
+        invalidate(role)
     channel.basic_ack(method.delivery_tag)
 
 

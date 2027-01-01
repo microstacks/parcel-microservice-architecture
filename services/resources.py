@@ -1,83 +1,76 @@
 from flask import request
-from core import app, role, rows, db, call, Failure
+from core import app, role, call, Failure
+from storage import cached, db, invalidate, rows, span
+
+if role in ("catalog", "notifications"):
+    from storage import documents
 
 if role == "catalog":
-    db().execute("CREATE TABLE IF NOT EXISTS products(id INTEGER PRIMARY KEY,name,category,price)")
-    db().executemany("INSERT OR IGNORE INTO products VALUES(?,?,?,?)", [
-        (1, "Arc Headphones", "Audio", 24900), (2, "Field Watch", "Wearables", 18900),
-        (3, "Studio Speaker", "Audio", 12900), (4, "Shift Keyboard", "Workspace", 9900),
-        (5, "Orbit Lamp", "Workspace", 7900), (6, "Transit Pack", "Travel", 14900)])
-    db().commit()
-
     @app.get("/")
+    @cached(300)
     def products():
-        return rows("SELECT * FROM products")
+        with span("mongodb", "find"):
+            return list(documents.products.find({}, {"_id": 0}).sort("id", 1))
 
 elif role == "customers":
-    db().execute("CREATE TABLE IF NOT EXISTS customers(id INTEGER PRIMARY KEY,name,email)")
-    for i, name in enumerate(["Olivia Martin", "Jackson Lee", "Sophia Brown", "Noah Davis",
-                              "Ava Wilson", "Ethan Kim", "Amelia Clarke", "Lucas Wright",
-                              "Mia Chen", "James Walker", "Ella Jones", "Arjun Shah"], 1):
-        db().execute("INSERT OR IGNORE INTO customers VALUES(?,?,?)",
-                     (i, name, name.lower().replace(" ", ".")+"@example.com"))
-    db().commit()
-
     @app.get("/")
+    @cached(120)
     def customers():
-        return rows("SELECT * FROM customers")
+        return rows("SELECT * FROM customers ORDER BY id")
 
 elif role == "inventory":
-    db().executescript("""
-        CREATE TABLE IF NOT EXISTS stock(id INTEGER PRIMARY KEY,qty);
-        CREATE TABLE IF NOT EXISTS reservations(ref TEXT PRIMARY KEY,product,qty);
-    """)
-    db().executemany("INSERT OR IGNORE INTO stock VALUES(?,?)",
-                     enumerate([84, 43, 8, 72, 34, 6], 1))
-    db().commit()
-
     @app.get("/")
+    @cached(10)
     def stock():
-        return rows("SELECT * FROM stock")
+        return rows("SELECT * FROM stock ORDER BY id")
 
     @app.post("/reserve")
     def reserve():
         p = request.json
-        with db() as c:
-            c.execute("BEGIN IMMEDIATE")
-            if not rows("SELECT ref FROM reservations WHERE ref=?", (p["ref"],)):
-                if not c.execute("UPDATE stock SET qty=qty-? WHERE id=? AND qty>=?",
-                                 (p["qty"], p["product"], p["qty"])).rowcount:
-                    raise Failure("Insufficient stock", 409)
-                c.execute("INSERT INTO reservations VALUES(?,?,?)",
-                          (p["ref"], p["product"], p["qty"]))
+        if type(p.get("qty")) is not int or p["qty"] <= 0:
+            raise Failure("Invalid quantity")
+        c = db()
+        with c.transaction():
+            inserted = c.execute("""INSERT INTO reservations VALUES(%s,%s,%s)
+                                    ON CONFLICT(ref) DO NOTHING""",
+                                 (p["ref"], p["product"], p["qty"]))
+            if inserted.rowcount and not c.execute(
+                    "UPDATE stock SET qty=qty-%s WHERE id=%s AND qty>=%s",
+                    (p["qty"], p["product"], p["qty"])).rowcount:
+                raise Failure("Insufficient stock", 409)
+        invalidate(role, "recommendations")
         return {"reserved": True}
 
 elif role == "payments":
-    db().execute("CREATE TABLE IF NOT EXISTS charges(ref TEXT PRIMARY KEY,total)")
-
     @app.post("/")
     def charge():
-        with db() as c:
-            c.execute("INSERT OR IGNORE INTO charges VALUES(?,?)",
-                      (request.json["ref"], request.json["total"]))
+        db().execute("""INSERT INTO charges(ref,total) VALUES(%s,%s)
+                        ON CONFLICT(ref) DO NOTHING""",
+                     (request.json["ref"], request.json["total"]))
+        invalidate(role)
         return {"paid": True}
 
     @app.get("/")
+    @cached(10)
     def charges():
-        return rows("SELECT * FROM charges ORDER BY rowid DESC")
+        return rows("SELECT ref,total FROM charges ORDER BY seq DESC")
 
 elif role in ("shipping", "notifications"):
     from events import start
-    db().execute("CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY,message)")
 
     @app.get("/")
+    @cached(5)
     def events():
-        return rows("SELECT * FROM events ORDER BY id DESC")
+        if role == "shipping":
+            return rows("SELECT * FROM events ORDER BY id DESC")
+        with span("mongodb", "find"):
+            return list(documents.events.find({}, {"_id": 0}).sort("id", -1))
 
     start()
 
 elif role == "recommendations":
     @app.get("/")
+    @cached(20)
     def popular():
         from collections import Counter
         counts = Counter()
