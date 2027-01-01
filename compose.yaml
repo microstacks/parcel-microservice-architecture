@@ -1,6 +1,7 @@
 name: parcel-commerce
 x-api: &api
   image: parcel-commerce-api:local
+  env_file: ./observability/api.env
   pull_policy: never
   restart: unless-stopped
   depends_on:
@@ -13,6 +14,78 @@ x-api: &api
     timeout: 4s
     retries: 5
 services:
+  jaeger:
+    image: jaegertracing/all-in-one:1.76.0
+    restart: unless-stopped
+    ports: ["127.0.0.1:${JAEGER_PORT:-16686}:16686"]
+    environment:
+      COLLECTOR_OTLP_ENABLED: "true"
+      MEMORY_MAX_TRACES: "3000"
+      GOMEMLIMIT: 160MiB
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "-", "http://127.0.0.1:14269/"]
+      interval: 15s
+      start_interval: 2s
+      start_period: 20s
+      timeout: 4s
+  elasticsearch:
+    image: elasticsearch:8.17.4
+    restart: unless-stopped
+    environment:
+      discovery.type: single-node
+      xpack.security.enabled: "false"
+      xpack.ml.enabled: "false"
+      ingest.geoip.downloader.enabled: "false"
+      ES_JAVA_OPTS: "-Xms384m -Xmx384m -XX:ActiveProcessorCount=2"
+    volumes: [elastic-data:/usr/share/elasticsearch/data]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:9200/_cluster/health?wait_for_status=yellow&timeout=3s"]
+      interval: 15s
+      start_interval: 5s
+      start_period: 120s
+      timeout: 6s
+  logstash:
+    image: logstash:8.17.4
+    restart: unless-stopped
+    environment:
+      LS_JAVA_OPTS: "-Xms256m -Xmx256m -XX:ActiveProcessorCount=2"
+      PIPELINE_WORKERS: "1"
+      XPACK_MONITORING_ENABLED: "false"
+    depends_on:
+      elasticsearch: { condition: service_healthy }
+    volumes:
+      - ./observability/index-template.json:/usr/share/logstash/config/parcel-template.json:ro
+      - ./observability/logstash.conf:/usr/share/logstash/pipeline/logstash.conf:ro
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c 'true > /dev/tcp/127.0.0.1/5044'"]
+      interval: 15s
+      start_interval: 5s
+      start_period: 120s
+      timeout: 5s
+  kibana:
+    image: kibana:8.17.4
+    restart: unless-stopped
+    ports: ["127.0.0.1:${KIBANA_PORT:-5601}:5601"]
+    depends_on:
+      elasticsearch: { condition: service_healthy }
+    environment:
+      ELASTICSEARCH_HOSTS: '["http://elasticsearch:9200"]'
+      TELEMETRY_ENABLED: "false"
+      XPACK_FLEET_AGENTS_ENABLED: "false"
+      NODE_OPTIONS: "--max-old-space-size=640"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:5601/api/status"]
+      interval: 20s
+      start_interval: 5s
+      start_period: 180s
+      timeout: 8s
+  kibana-setup:
+    image: parcel-commerce-api:local
+    pull_policy: never
+    command: python /setup.py
+    volumes: ["./observability/setup.py:/setup.py:ro"]
+    depends_on:
+      kibana: { condition: service_healthy }
   consul:
     image: hashicorp/consul:1.22
     command: ["agent", "-dev", "-client=0.0.0.0", "-ui"]
@@ -49,7 +122,7 @@ services:
       RABBITMQ_DEFAULT_USER: parcel
       RABBITMQ_DEFAULT_PASS: ${BROKER_PASSWORD:-localdemo}
     healthcheck:
-      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      test: ["CMD", "su-exec", "rabbitmq", "rabbitmq-diagnostics", "-q", "ping"]
       interval: 15s
       start_interval: 3s
       start_period: 40s
@@ -65,6 +138,8 @@ services:
     <<: *api
     environment:
       SERVICE: gateway
+      JAEGER_PORT: ${JAEGER_PORT:-16686}
+      KIBANA_PORT: ${KIBANA_PORT:-5601}
   catalog:
     <<: *api
     environment:
@@ -117,6 +192,7 @@ services:
     environment:
       SERVICE: recommendations
 volumes:
+  elastic-data:
   broker:
   catalog:
   customers:

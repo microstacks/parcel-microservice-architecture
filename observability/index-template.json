@@ -1,0 +1,19 @@
+{
+  "index_patterns": ["parcel-logs-*"],
+  "template": {
+    "settings": {"number_of_shards": 1, "number_of_replicas": 0},
+    "mappings": {
+      "properties": {
+        "@timestamp": {"type": "date"},
+        "service": {"properties": {"name": {"type": "keyword"}}},
+        "trace": {"properties": {"id": {"type": "keyword"}}},
+        "span": {"properties": {"id": {"type": "keyword"}}},
+        "log": {"properties": {"level": {"type": "keyword"}}},
+        "request_id": {"type": "keyword"},
+        "order_id": {"type": "long"},
+        "status": {"type": "integer"},
+        "message": {"type": "text"}
+      }
+    }
+  }
+}

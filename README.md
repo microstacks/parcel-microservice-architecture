@@ -1,6 +1,6 @@
 # Parcel Commerce
 
-A local commerce operations console with independently running HTTP services, durable RabbitMQ events and a private SQLite volume per stateful service. Nginx and the Consul UI/API are published on loopback. Requires Docker with a recent Compose v2 supporting `start_interval`.
+A local commerce operations console with independently running HTTP services, durable RabbitMQ events and a private SQLite volume per stateful service. Nginx, Consul, Jaeger and Kibana are published on loopback. Requires Docker with a recent Compose v2 supporting `start_interval`.
 
 ![Dashboard](docs/dashboard.png)
 
@@ -11,6 +11,7 @@ From this directory, build the shared Python image once and start all services.
 ```sh
 docker compose build gateway
 docker compose up -d --wait
+docker compose wait kibana-setup
 docker compose ps
 ```
 
@@ -28,19 +29,32 @@ Gateway and backend HTTP clients query Consul for passing instances before each 
 
 Consul uses one ephemeral development agent with no ACLs or TLS. Keep the management API local. A registry outage temporarily interrupts API routing.
 
+## Distributed tracing and centralized logging
+
+Open **Services** for links to [Jaeger](http://localhost:16686) and [Kibana Discover](http://localhost:5601/app/discover). Override `JAEGER_PORT` or `KIBANA_PORT` in .env if needed. The first start downloads large images and Kibana may take several minutes to initialize.
+
+1. Create an order and wait a few seconds for ingestion. Open **View trace** or **View logs** in its detail panel. The browser remembers these links until the page reloads.
+2. For API requests copy the `X-Trace-ID` response header. Paste it into Jaeger or search the **Parcel services** data view in Discover with `trace.id : "your-id"`. Expand the time picker for older orders.
+3. Inspect the gateway, orders, catalog, customers, inventory and payments spans. The orders outbox saves W3C trace context in SQLite. Its publisher injects that context into RabbitMQ messages for the shipping and notification workers.
+
+All nine Python services send OpenTelemetry spans via OTLP/HTTP. Jaeger keeps up to 3,000 traces in memory. Restarting it clears traces. Application logs go to stdout and a background TCP sender that feeds Logstash. Structured events include service, level, timestamp and, within a span, trace and span IDs. Infrastructure container logs remain available through Docker. The per-process log queue holds 1,000 records. Outages and restarts can lose telemetry. No request bodies are logged.
+
+Logstash creates daily `parcel-logs-*` indices in a private Elasticsearch volume. The one-time Kibana setup creates a data view. The stack has no automatic log expiry. Development endpoints have no authentication or TLS. Keep them local.
+
 ## Test
 
 With the stack running, run the integration test through Nginx.
 
 ```sh
 docker compose run --rm --no-deps test
+docker compose run --rm --no-deps test python /tests/test_observability.py
 ```
 
-The test checks API health, invalid quantities, insufficient stock, concurrent retries with one order reference, pricing, inventory, payment records, recommendations, both event consumers and fulfillment transitions. Each successful run leaves one delivered order and consumes one unit. Use a separate Compose project and port for isolated test data if desired.
+The observability test places one additional paid order and matches its Jaeger trace, producer and consumer relationships, indexed logs and Kibana view. The commerce test checks API health, invalid quantities, insufficient stock, concurrent retries with one order reference, pricing, inventory, payment records, recommendations, both event consumers and fulfillment transitions. Each successful run leaves one delivered order and consumes one unit. Use a separate Compose project and port for isolated test data if desired.
 
 ```sh
 export PORT=8081 CONSUL_PORT=8501
-docker compose -p parcel-test up -d --wait
+docker compose -p parcel-test up -d --wait web catalog inventory orders payments customers recommendations shipping notifications
 docker compose -p parcel-test run --rm --no-deps test python /tests/test_registry.py
 docker compose -p parcel-test run --rm --no-deps test
 docker compose -p parcel-test down
@@ -77,6 +91,10 @@ flowchart LR
   O --> Q{RabbitMQ}
   Q --> S
   Q --> A
+  APIs[All Python APIs] -->|OTLP| J[Jaeger]
+  APIs -->|JSON over TCP| L[Logstash]
+  L --> E[Elasticsearch]
+  K[Kibana] --> E
 ```
 
 Python services use Flask and Waitress, with separate containers and one shared image selected by SERVICE. Nginx supplies a request ID forwarded across synchronous calls. Services do not read each other's databases.
@@ -92,4 +110,4 @@ Orders persist pending work before reserving stock and recording payment. A back
 
 Designed for local evaluation with one replica per service. Historical sales and initial stock are seeded separately. Only new orders generate payment, notification and shipping records. Recommendations rank available products by units sold. Payments always simulate success, shipping generates local tracking IDs and notifications stay in-app.
 
-This console has no sign-in or authorization. Keep it on loopback. Production use would require access control, managed secrets, TLS, provider integrations, failure compensation for declined payments, database migrations, backups and monitoring. The diagram's CMS, AMP delivery, centralized logging and distributed tracing infrastructure are outside this example.
+This console has no sign-in or authorization. Keep it on loopback. Production use would require access control, managed secrets, TLS, provider integrations, failure compensation for declined payments, database migrations, backups and monitoring. The diagram's CMS and AMP delivery are outside this example.

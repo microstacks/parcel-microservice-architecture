@@ -1,5 +1,7 @@
 import os, sqlite3, requests
 import registry
+import telemetry
+from opentelemetry.trace import SpanKind, StatusCode
 from uuid import uuid4
 from flask import Flask, request, g, has_request_context
 
@@ -40,11 +42,7 @@ def trace():
     g.trace = request.headers.get("X-Request-ID") or uuid4().hex
 
 
-@app.after_request
-def log(response):
-    if not request.path.startswith("/health"):
-        print(role, g.trace, request.path, response.status_code)
-    return response
+telemetry.install(app)
 
 
 @app.get("/health/<instance>")
@@ -62,11 +60,17 @@ def health():
 def call(service, path="/", data=None, trace=None):
     trace = trace or (g.trace if has_request_context() else uuid4().hex)
     try:
-        r = requests.request("GET" if data is None else "POST",
-                             registry.discover(service) + path, json=data,
-                             headers={"X-Request-ID": trace},
-                             timeout=1 if path == "/health" else 8)
-        result = r.json()
+        with telemetry.tracer.start_as_current_span(
+                f"{service} {path}", kind=SpanKind.CLIENT,
+                attributes={"server.address": service}) as span:
+            r = requests.request("GET" if data is None else "POST",
+                                 registry.discover(service) + path, json=data,
+                                 headers={"X-Request-ID": trace, **telemetry.headers()},
+                                 timeout=1 if path == "/health" else 8)
+            span.set_attribute("http.response.status_code", r.status_code)
+            if not r.ok:
+                span.set_status(StatusCode.ERROR)
+            result = r.json()
     except (requests.RequestException, ValueError):
         raise Failure(f"{service} unavailable", 503)
     if not r.ok:

@@ -54,6 +54,11 @@ function go(k) {
   if (location.hash === "#" + k) load();
   else location.hash = k;
 }
+let jaeger, kibana;
+const checkoutTraces = new Map();
+function external(url, title) {
+  return `<a class="link" target="_blank" rel="noopener" href="${url}">${title} ↗</a>`;
+}
 async function api(path, body) {
   const response = await fetch(
     "/api/" + path,
@@ -69,6 +74,13 @@ async function api(path, body) {
     throw Error("Gateway unavailable");
   const result = await response.json();
   if (!response.ok) throw Error(result.error || "Request failed");
+  if (path === "health") {
+    jaeger = "http://localhost:" + Number(response.headers.get("X-Jaeger-Port") || 16686);
+    kibana = "http://localhost:" + Number(response.headers.get("X-Kibana-Port") || 5601);
+  }
+  const tid = response.headers.get("X-Trace-ID");
+  if (path === "orders" && body && /^[a-f0-9]{32}$/.test(tid))
+    checkoutTraces.set(result.id, tid);
   return result;
 }
 async function load() {
@@ -328,6 +340,8 @@ function render() {
   tools += ["Overview", "Orders", "Inventory"].includes(page)
     ? `<button class="primary" onclick="create()">${icon("plus")}New order</button>`
     : '<button onclick="load()">Refresh</button>';
+  if (page === "Services")
+    tools = external(jaeger, "Jaeger traces") + external(kibana + "/app/discover", "Kibana logs") + tools;
   const subtitle = {
     Overview: "Monitor sales, orders and fulfillment across your store.",
     Payments: "Simulated transactions for orders placed in this workspace.",
@@ -398,6 +412,12 @@ async function detail(id) {
  <div class="row">Payment ${badge("Paid")}</div><div class="row">Shipping <small id="tracking">Loading…</small></div>
  ${next ? `<button class="primary" id="advance">Mark as ${next.toLowerCase()}</button>` : ""}`,
   );
+  const tid = checkoutTraces.get(id);
+  if (tid) {
+    const trace = external(jaeger + "/trace/" + tid, "View trace");
+    const logs = external(kibana + "/app/discover#/?_a=(index:parcel-logs,query:(language:kuery,query:'trace.id%20%3A%20%22" + tid + "%22'))", "View logs");
+    $("#tracking").parentElement.insertAdjacentHTML("afterend", `<div class="row">${trace}${logs}</div>`);
+  }
   if (next)
     $("#advance").onclick = async (e) => {
       e.target.disabled = true;

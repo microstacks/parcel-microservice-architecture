@@ -1,3 +1,4 @@
+import telemetry
 import random
 import time
 import threading
@@ -9,6 +10,9 @@ lock = threading.Lock()
 db().execute("""CREATE TABLE IF NOT EXISTS orders(
     id INTEGER PRIMARY KEY, ref TEXT UNIQUE, customer, product, qty, total,
     created, status, sent DEFAULT 0)""")
+
+# Keep trace context private and transactionally paired with the outbox.
+db().execute("CREATE TABLE IF NOT EXISTS contexts(id INTEGER PRIMARY KEY, traceparent TEXT)")
 
 # Historical sample data represents already settled orders.
 if not rows("SELECT id FROM orders LIMIT 1"):
@@ -38,6 +42,7 @@ def settle(p):
     except Failure as e:
         if e.status == 409:
             with db() as c:
+                c.execute("DELETE FROM contexts WHERE id=?", (p["id"],))
                 c.execute("DELETE FROM orders WHERE ref=?", (p["ref"],))
         raise
     call("payments", "/", p)
@@ -69,6 +74,8 @@ def create():
                 c.execute("""INSERT INTO orders(ref,customer,product,qty,total,created,status)
                              VALUES(?,?,?,?,?,?,'Pending')""",
                           ref + fields + (prices[p["product"]]*p["qty"], int(time.time())))
+                c.execute("INSERT OR REPLACE INTO contexts VALUES(last_insert_rowid(),?)",
+                          (telemetry.headers().get("traceparent"),))
         order = rows(lookup, ref)[0]
         if order["status"] == "Pending":
             settle(order)
@@ -92,9 +99,12 @@ def recover():
         with app.app_context(), lock:
             for p in rows("SELECT * FROM orders WHERE status='Pending'"):
                 try:
-                    settle(p)
+                    ctx = rows("SELECT traceparent FROM contexts WHERE id=?", (p["id"],))
+                    with telemetry.tracer.start_as_current_span(
+                            "retry checkout", context=telemetry.propagation.extract(ctx[0] if ctx else {})):
+                        settle(p)
                 except Failure as e:
-                    print("Retry", p["id"], e.message)
+                    telemetry.log(e.message, "WARNING", order_id=p["id"])
 
 
 threading.Thread(target=recover, daemon=True).start()

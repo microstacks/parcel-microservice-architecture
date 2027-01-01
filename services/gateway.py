@@ -1,3 +1,5 @@
+import os
+from contextvars import copy_context
 from concurrent.futures import ThreadPoolExecutor
 from time import monotonic
 from flask import request, g
@@ -21,7 +23,11 @@ def service_health():
             return {"service": service, "ok": False}
 
     with ThreadPoolExecutor(8) as pool:
-        return list(pool.map(check, services))
+        tasks = [pool.submit(copy_context().run, check, name) for name in services]
+        return [task.result() for task in tasks], 200, {
+            "X-Jaeger-Port": os.environ["JAEGER_PORT"],
+            "X-Kibana-Port": os.environ["KIBANA_PORT"],
+        }
 
 
 @app.get("/api/<service>")

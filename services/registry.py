@@ -1,3 +1,4 @@
+import logging
 """Consul registration, recovery and passing-only discovery for the HTTP APIs."""
 import os
 import random
@@ -45,11 +46,11 @@ def maintain():
             if response.status_code == 404:
                 requests.put(f"{BASE}/agent/service/register", json=registration,
                              timeout=2).raise_for_status()
-                print("Registered", INSTANCE, address)
+                logging.info("Registered %s %s", INSTANCE, address)
             else:
                 response.raise_for_status()
         except requests.RequestException as exc:
-            print("Consul registration retry", exc)
+            logging.warning("Consul registration retry %s", exc)
         stop.wait(5)
 
 
@@ -65,9 +66,9 @@ def shutdown(worker):
     try:
         requests.put(f"{BASE}/agent/service/deregister/{INSTANCE}",
                      timeout=2).raise_for_status()
-        print("Deregistered", INSTANCE)
+        logging.info("Deregistered %s", INSTANCE)
     except requests.RequestException as exc:
-        print("Consul deregistration failed", exc)
+        logging.warning("Consul deregistration failed %s", exc)
 
 
 if __name__ == "__main__":
